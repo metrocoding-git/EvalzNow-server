@@ -3,7 +3,8 @@
  *  1. Creates the small `auth_revocations` table if it does not exist.
  *  2. Adds new nullable columns that newer releases need (e.g. Unit.frameworkAge) and
  *     creates new tables (e.g. effectivity_responses) when they are missing.
- *  3. Adds composite indexes that match how the analytics/report queries filter
+ *  3. Fixes stored values saved with an old spelling (Schedule Impact "Miletone" -> "Milestone").
+ *  4. Adds composite indexes that match how the analytics/report queries filter
  *     (unitId + candidate + ppId ...). Existing tables/columns/data are never changed;
  *     an index is only created when no index with the same leading columns exists.
  *
@@ -111,6 +112,26 @@ async function ensureIndexes() {
   return created;
 }
 
+// One-time data fixes: stored values that were saved with an old spelling. Idempotent (only rows
+// that still hold the old text are touched).
+async function fixStoredSpellings() {
+  const OLD = 'Miletone (';   // misspelt Schedule Impact values: Miletone (approaching|due|overdue)
+  const NEW = 'Milestone (';
+  const fixes = [
+    ['UPDATE `insert_scores` SET `scheduleImpact` = REPLACE(`scheduleImpact`, ?, ?) WHERE `scheduleImpact` LIKE ?', [OLD, NEW, `${OLD}%`]],
+    ['UPDATE `capsule_scores` SET `data` = REPLACE(`data`, ?, ?) WHERE `data` LIKE ?', [`"${OLD}`, `"${NEW}`, `%"${OLD}%`]],
+  ];
+  for (const [sql, replacements] of fixes) {
+    try {
+      const [res] = await db.sequelize.query(sql, { replacements });
+      const n = res && (res.affectedRows ?? res.changedRows);
+      if (n) console.log(`[db] spelling fix updated ${n} row(s): ${sql.slice(0, 40)}...`);
+    } catch (e) {
+      console.warn(`[db] spelling fix skipped: ${e.message}`);
+    }
+  }
+}
+
 async function ensureDb() {
   try {
     await db.AuthRevocation.sync(); // CREATE TABLE IF NOT EXISTS only
@@ -119,6 +140,7 @@ async function ensureDb() {
   }
   await ensureColumns();
   await ensureTables();
+  await fixStoredSpellings();
   if (env.AUTO_DB_INDEXES) await ensureIndexes();
 }
 
