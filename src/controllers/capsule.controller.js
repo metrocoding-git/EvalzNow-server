@@ -12,6 +12,7 @@
  * its roster before scores / blocks / effectivity / projections / auxiliary rows can be saved for them.
  */
 const db = require('../models');
+const { PP_LIMIT_MESSAGE, overPpLimit } = require('../utils/ppLimit');
 const { owns } = require('../middlewares/tenant.middleware');
 
 const {
@@ -446,6 +447,7 @@ exports.createBlock = handle(async (req) => {
   const id = await sequelize.transaction(async (t) => {
     const count = await CapsuleBlock.count({ where: { capsuleId: capsule.id, candidate_id: candidateId, manageType: body.manageType }, transaction: t });
     const ppId = body.manageType === 'Indirect' ? -(count + 1) : count + 1;
+    if (overPpLimit(ppId)) throw bad(PP_LIMIT_MESSAGE);
     const b = await CapsuleBlock.create({
       capsuleId: capsule.id, candidate_id: candidateId, manageType: body.manageType, ppId,
       periodType: str(body.periodType, 60), shortDescription: str(body.shortDescription, 255), delivery: str(body.delivery, 120),
@@ -467,6 +469,7 @@ exports.updateBlock = handle(async (req) => {
   if (body.ppId !== undefined) {
     const pp = toInt(body.ppId);
     if (pp === null || pp === 0 || (row.manageType === 'Indirect') !== (pp < 0)) throw bad('Invalid PP ID for this block');
+    if (overPpLimit(pp)) throw bad(PP_LIMIT_MESSAGE);
     patch.ppId = pp;
   }
   const more = extras(body, BLOCK_CORE);
