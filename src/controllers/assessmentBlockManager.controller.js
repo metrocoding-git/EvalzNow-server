@@ -1,4 +1,5 @@
 const db = require('../models');
+const { PP_LIMIT_MESSAGE, overPpLimit } = require('../utils/ppLimit');
 const AssessmentBlockManager = db.AssessmentBlockManager;
 const Unit = db.Unit;
 const Candidate = db.Candidate;
@@ -75,6 +76,9 @@ exports.createAssessmentBlock = async (req, res) => {
     } else {
       return res.status(400).json({ message: "Invalid manageType" });
     }
+    if (overPpLimit(ppId)) {
+      return res.status(400).json({ message: PP_LIMIT_MESSAGE });
+    }
 
     // Create new block
     const newBlock = await AssessmentBlockManager.create({
@@ -114,6 +118,10 @@ exports.updateAssessmentBlock = async (req, res) => {
       if (!candidateExists) {
         return res.status(400).json({ message: 'Candidate not found' });
       }
+    }
+
+    if (req.body.ppId !== undefined && overPpLimit(req.body.ppId)) {
+      return res.status(400).json({ message: PP_LIMIT_MESSAGE });
     }
 
     const existingBlock = await AssessmentBlockManager.findByPk(id);
@@ -502,6 +510,10 @@ exports.duplicateAssessmentBlocks = async (req, res) => {
 
       // Create blocks in order
       for (const block of blocks) {
+        if (overPpLimit(nextPpId)) {
+          await transaction.rollback();
+          return res.status(400).json({ message: PP_LIMIT_MESSAGE });
+        }
         const newBlock = await AssessmentBlockManager.create({
           unitId: newUnitId,
           candidate_id: block.candidate_id,
