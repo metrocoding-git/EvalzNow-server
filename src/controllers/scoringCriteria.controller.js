@@ -4,6 +4,11 @@ const ScoringCriteria = db.ScoringCriteria;
 const InsertScoreCriteria = db.InsertScoreCriteria;
 const Unit = db.Unit;
 
+// Custom Criteria (CC21 … CC40) names: same limit as the capsule custom Clinical Markers.
+const CRITERIA_MAX_LENGTH = 30;
+const CRITERIA_TOO_LONG = `Custom criteria can be up to ${CRITERIA_MAX_LENGTH} characters.`;
+const tooLong = (v) => typeof v === "string" && v.trim().length > CRITERIA_MAX_LENGTH;
+
 
 //  Get all scoring criteria
 exports.getAllScoringCriteria = async (req, res) => {
@@ -51,6 +56,9 @@ exports.createScoringCriteria = async (req, res) => {
 
     if (!unitId || !criteria) {
       return res.status(400).json({ message: "unitId and criteria are required" });
+    }
+    if (tooLong(criteria)) {
+      return res.status(400).json({ message: CRITERIA_TOO_LONG });
     }
 
     // ensure unit exists
@@ -105,6 +113,10 @@ exports.createScoringCriteria = async (req, res) => {
 exports.updateScoringCriteria = async (req, res) => {
   try {
     const { id } = req.params;
+
+    if (tooLong(req.body.criteria)) {
+      return res.status(400).json({ message: CRITERIA_TOO_LONG });
+    }
 
     if (req.body.unitId) {
       const unitExists = await Unit.findByPk(req.body.unitId);
