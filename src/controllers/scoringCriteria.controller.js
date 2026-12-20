@@ -7,6 +7,7 @@ const Unit = db.Unit;
 // Custom Criteria (CC21 … CC40) names: same limit as the capsule custom Clinical Markers.
 const CRITERIA_MAX_LENGTH = 30;
 const CRITERIA_TOO_LONG = `Custom criteria can be up to ${CRITERIA_MAX_LENGTH} characters.`;
+const MAX_CUSTOM_CRITERIA = 20;
 const tooLong = (v) => typeof v === "string" && v.trim().length > CRITERIA_MAX_LENGTH;
 
 
@@ -74,14 +75,26 @@ exports.createScoringCriteria = async (req, res) => {
       order: [['criteriaId', 'ASC']]
     });
 
-    const existingIds = existingCriteria.map(c => c.criteriaId);
+    const existingIds = existingCriteria.map(c => Number(c.criteriaId));
 
-    // Find the first missing criteriaId starting from 1
-    let nextCriteriaId = 1;
-    for (let i = 1; i <= (existingIds.length + 1); i++) {
-      if (!existingIds.includes(i)) {
-        nextCriteriaId = i;
-        break;
+    // The screen saves into a fixed row (CC21 = criteriaId 1 … CC40 = criteriaId 20).
+    // Without a row, use the first free number. Never two criteria with the same number.
+    let nextCriteriaId;
+    if (req.body.criteriaId !== undefined && req.body.criteriaId !== null && req.body.criteriaId !== "") {
+      nextCriteriaId = Number(req.body.criteriaId);
+      if (!Number.isInteger(nextCriteriaId) || nextCriteriaId < 1 || nextCriteriaId > MAX_CUSTOM_CRITERIA) {
+        return res.status(400).json({ message: `Custom criteria number must be 1 to ${MAX_CUSTOM_CRITERIA} (CC21 to CC40).` });
+      }
+      if (existingIds.includes(nextCriteriaId)) {
+        return res.status(409).json({ message: `CC${nextCriteriaId + 20} already has a custom criteria. Refresh the page and try again.` });
+      }
+    } else {
+      nextCriteriaId = 0;
+      for (let i = 1; i <= MAX_CUSTOM_CRITERIA; i++) {
+        if (!existingIds.includes(i)) { nextCriteriaId = i; break; }
+      }
+      if (!nextCriteriaId) {
+        return res.status(400).json({ message: `A unit can have up to ${MAX_CUSTOM_CRITERIA} custom criteria (CC21 to CC40).` });
       }
     }
 
@@ -125,7 +138,12 @@ exports.updateScoringCriteria = async (req, res) => {
       }
     }
 
-    const updated = await ScoringCriteria.update(req.body, { where: { id } });
+    // Only the name can change here; the CC number (criteriaId) and unit stay as saved,
+    // so an update can never create two criteria with the same CC number.
+    const updated = await ScoringCriteria.update(
+      req.body.criteria !== undefined ? { criteria: req.body.criteria } : {},
+      { where: { id } }
+    );
 
     if (updated[0] === 0) {
       return res
