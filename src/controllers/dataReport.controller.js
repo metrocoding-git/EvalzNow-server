@@ -1030,6 +1030,61 @@ exports.getDataReportByClient = async (req, res) => {
   }
 };
 
+/**
+ * Audit Status overview: the units of a client with only the counts the audit needs
+ * (roster size, leaders, benchmarks, assessment blocks). A few COUNT queries instead of the
+ * full client report, so the Audit Status screen no longer downloads every unit's scores.
+ * The per-unit audit then loads one unit at a time from /unit-level/:unitId.
+ */
+exports.getAuditOverviewByClient = async (req, res) => {
+  try {
+    const { clientId } = req.params;
+    if (!clientId) return res.status(400).json({ message: "clientId is required" });
+
+    const units = await Unit.findAll({
+      where: { clientId },
+      attributes: ["id", "unitName", "unitId", "unitType"],
+      order: [["id", "ASC"]],
+      raw: true,
+    });
+    if (!units.length) return res.status(200).json({ clientId, units: [] });
+
+    const ids = units.map((u) => u.id);
+    const countBy = async (model, where, col) => {
+      const rows = await model.findAll({
+        where,
+        attributes: ["unitId", [Sequelize.fn("COUNT", col ? Sequelize.fn("DISTINCT", Sequelize.col(col)) : Sequelize.col("unitId")), "n"]],
+        group: ["unitId"],
+        raw: true,
+      });
+      return new Map(rows.map((r) => [Number(r.unitId), Number(r.n)]));
+    };
+
+    const [rosterRows, scoredCands, leaders, benchmarks, blocks] = await Promise.all([
+      countBy(UnitRoster, { unitId: ids }),
+      countBy(InsertScore, { unitId: ids }, "candidate_id"),
+      countBy(db.StaffLookup, { unitId: ids, roleType: "Leader" }),
+      countBy(db.Benchmark, { unitId: ids }),
+      countBy(InsertScore, { unitId: ids, ppId: { [Op.gt]: 0 } }, "ppId"),
+    ]);
+
+    return res.status(200).json({
+      clientId,
+      units: units.map((u) => ({
+        ...u,
+        // same rules as the full report: roster size, else the scored candidates
+        candidates: rosterRows.get(u.id) || scoredCands.get(u.id) || 0,
+        leaders: leaders.get(u.id) || 0,
+        benchmarks: benchmarks.get(u.id) || 0,
+        blocks: blocks.get(u.id) || 0,
+      })),
+    });
+  } catch (error) {
+    console.error("Error fetching audit overview:", error);
+    return res.status(500).json({ message: "Error fetching audit overview", error: error.message });
+  }
+};
+
 exports.getGlobalDataReportByClient = async (req, res) => {
   try {
     const { clientId } = req.params;
