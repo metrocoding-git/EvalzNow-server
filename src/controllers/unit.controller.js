@@ -108,12 +108,22 @@ function normaliseFrameworkAge(unitData, current = {}) {
 }
 
 // CREATE a new unit with optional benchmarks and staff lookup
+// Unit names: up to 60 characters.
+const UNIT_NAME_MAX = 60;
+const UNIT_NAME_TOO_LONG = `Unit Name can be up to ${UNIT_NAME_MAX} characters.`;
+const unitNameTooLong = (v) => typeof v === "string" && v.trim().length > UNIT_NAME_MAX;
+
 exports.createUnit = async (req, res) => {
   const transaction = await db.sequelize.transaction();
   try {
     const { benchmarks, staffLookup, clientId, ...unitData } = req.body;
     // `staffLookup` = array of { staffId, roleType } objects
     // Example: [{ staffId: 1, roleType: "Leader" }, { staffId: 1, roleType: "Assessor" }, { staffId: 2, roleType: "Assessor" }]
+
+    if (unitNameTooLong(unitData.unitName)) {
+      await transaction.rollback();
+      return res.status(400).json({ message: UNIT_NAME_TOO_LONG });
+    }
 
     if (!unitData.scoringSystem) {
       unitData.scoringSystem = null;
@@ -202,6 +212,10 @@ exports.updateUnit = async (req, res) => {
     const { id } = req.params;
     const { benchmarks, staffLookup, ...unitData } = req.body;
 
+    if (unitNameTooLong(unitData.unitName)) {
+      await transaction.rollback();
+      return res.status(400).json({ message: UNIT_NAME_TOO_LONG });
+    }
 
     if (!["3-Point", "5-Point"].includes(unitData.scoringSystem)) {
       unitData.scoringSystem = null;

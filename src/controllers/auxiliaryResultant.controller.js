@@ -39,6 +39,11 @@ function effortBU(xArray, yArray, subrowCount) {
   return parseFloat(area).toFixed(3);
 }
 
+// Needs Assessment observations: up to 60 characters.
+const OBSERVATION_MAX = 60;
+const OBSERVATION_TOO_LONG = `Observation can be up to ${OBSERVATION_MAX} characters.`;
+const observationTooLong = (v) => typeof v === "string" && v.trim().length > OBSERVATION_MAX;
+
 exports.getAuxiliaryGraphData = async (req, res) => {
   try {
       const { unitId, candidate_id } = req.params;
@@ -637,6 +642,9 @@ exports.getCandidateNeedAssessments = async (req, res) => {
 exports.createCandidateNeedAssessment = async (req, res) => {
   try {
     const { unitId, candidateId, ppId, benchmarkIds, bIds, observation } = req.body;
+    if (observationTooLong(observation)) {
+      return res.status(400).json({ message: OBSERVATION_TOO_LONG });
+    }
 
     // Validate required fields
     if (!unitId || !candidateId || !ppId || !Array.isArray(benchmarkIds) || !Array.isArray(bIds)) {
@@ -683,6 +691,9 @@ exports.updateCandidateNeedAssessment = async (req, res) => {
   try {
     const { id } = req.params;
     const { benchmarkIds, bIds, observation } = req.body;
+    if (observationTooLong(observation)) {
+      return res.status(400).json({ message: OBSERVATION_TOO_LONG });
+    }
 
     if (!id) {
       return res.status(400).json({

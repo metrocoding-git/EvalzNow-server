@@ -91,6 +91,14 @@ const toDate = (v) => {
   const s = String(v).slice(0, 10);
   return /^\d{4}-\d{2}-\d{2}$/.test(s) ? s : null;
 };
+// Unit/Capsule names and Needs Assessment observations: up to 60 characters.
+const NAME_MAX = 60;
+const OBSERVATION_MAX = 60;
+const checkObservation = (body) => {
+  if (typeof body.observation === 'string' && body.observation.trim().length > OBSERVATION_MAX) {
+    throw bad(`Observation can be up to ${OBSERVATION_MAX} characters.`);
+  }
+};
 const str = (v, max) => (v === undefined || v === null ? null : String(v).slice(0, max));
 
 /** Fields of `payload` that are not core columns → JSON part of the row. */
@@ -225,7 +233,10 @@ function sortScores(rows) {
 function capsuleCore(body, existing = {}) {
   const out = {};
   const pick = (k, fn) => { if (body[k] !== undefined) out[k] = fn(body[k]); };
-  pick('capsuleName', (v) => str(v, 150));
+  if (body.capsuleName !== undefined && body.capsuleName !== null && String(body.capsuleName).trim().length > NAME_MAX) {
+    throw bad(`Capsule Name can be up to ${NAME_MAX} characters.`);
+  }
+  pick('capsuleName', (v) => str(v, NAME_MAX));
   pick('capsuleId', (v) => str(v, 60));
   pick('capsuleStartDate', toDate);
   pick('capsuleEndDate', toDate);
@@ -813,6 +824,7 @@ exports.createAuxRecord = handle(async (req) => {
   if (AUX_KINDS_WITH_CANDIDATE.has(kind) || (body.candidateId !== undefined && body.candidateId !== null)) {
     candidateId = await rosterCandidate(capsule, body.candidateId);
   }
+  checkObservation(body);
   const row = await CapsuleAuxRecord.create({ kind, capsuleId: capsule.id, candidateId, data: auxData(body) });
   return created(auxOut(row));
 });
@@ -822,6 +834,7 @@ exports.updateAuxRecord = handle(async (req) => {
   const { row, capsule } = await ownedRow(req, CapsuleAuxRecord, req.params.rowId, 'Record');
   if (row.kind !== kind) throw notFound('Record not found');
   const body = req.body || {};
+  checkObservation(body);
   const patch = { data: { ...(row.data || {}), ...auxData(body) } };
   if (body.candidateId !== undefined && toId(body.candidateId) !== row.candidateId) {
     patch.candidateId = await rosterCandidate(capsule, body.candidateId);
